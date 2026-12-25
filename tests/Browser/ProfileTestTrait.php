@@ -7,16 +7,19 @@ use Laravel\Dusk\Browser;
 
 trait ProfileTestTrait
 {
+    use ModalTestTrait;
+
     private function updateAvatar(Browser $browser, string $email): void
     {
         $userId = User::query()->where('email', $email)->value('id');
 
-        $browser->visit("/admin/profile/{$userId}/edit")->pause(500)
-            ->scrollIntoView('footer')->pause(500)
-            ->attach('input.dz-hidden-input', __DIR__.'/upload/logo.png')->pause(500)
-            ->click('button[data-bs-target="#modalUpdate"]')->pause(500)
-            ->whenAvailable('#modalUpdate', function ($modal) {
-                $modal->click('button.btn.btn-primary')->pause(500);
-            });
+        $browser->visit("/admin/profile/{$userId}/edit")
+            ->scrollIntoView('footer')
+            ->attach('input.dz-hidden-input', __DIR__.'/upload/logo.png')
+            // アップロードが終わる前に更新すると、ファイルが保存されない
+            ->waitFor('.dz-preview[data-ai-filename]')
+            ->click('button[data-bs-target="#modalUpdate"]');
+
+        $this->confirmModal($browser, '#modalUpdate');
     }
 }
