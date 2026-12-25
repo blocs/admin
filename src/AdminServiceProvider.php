@@ -5,6 +5,8 @@ namespace Blocs;
 use App\Consts\Blocs;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Routing\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Octane\Events\RequestReceived;
 
@@ -27,7 +29,7 @@ class AdminServiceProvider extends ServiceProvider
         // Artisan publish 対象のファイルを登録
         $this->app->runningInConsole() && $this->registerPublish();
 
-        // 常駐ワーカー（Octane）でリクエストごとにメニューの静的な状態を初期化
+        // リクエストごとにメニューの静的な状態を初期化
         $this->registerMenuStateFlush();
 
         // 削除・無効化されたユーザーを認証対象から除外
@@ -71,16 +73,24 @@ class AdminServiceProvider extends ServiceProvider
     }
 
     /**
-     * 常駐ワーカー（Laravel Octane）ではリクエストをまたいで static が残るため、
-     * リクエスト開始時に見出しとパンくずリストを初期化する。Octane 未導入なら何もしない。
+     * 同じプロセスで複数のリクエストを処理すると static がリクエストをまたいで残るため、
+     * リクエスト完了時と、常駐ワーカー（Laravel Octane）のリクエスト開始時に、見出しとパンくずリストを初期化する。
+     * 1 つのテストから複数回リクエストする場合など、Octane 以外でもプロセスが続くことがあり、
+     * そのときは Octane のイベントが発行されないので、リクエスト完了時にも初期化する。
      */
     private function registerMenuStateFlush(): void
     {
-        if (! class_exists(RequestReceived::class)) {
-            return;
-        }
+        $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event): void {
+            Menu::flush();
 
-        $this->app['events']->listen(RequestReceived::class, function (): void {
+            // Octane 以外ではルートがコントローラを保持し続け、コンストラクタが再実行されない。
+            // コンストラクタで設定する見出しを次のリクエストでも設定できるよう、コントローラを破棄する
+            $route = $event->request->route();
+            $route instanceof Route && $route->flushController();
+        });
+
+        // Octane 未導入ならイベントが発行されないだけなので、登録しても害はない
+        $this->app['events']->listen(RequestReceived::class, static function (): void {
             Menu::flush();
         });
     }
