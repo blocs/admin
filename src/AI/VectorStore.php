@@ -226,7 +226,11 @@ class VectorStore
     /**
      * 類似ドキュメントを検索
      *
+     * 同じ検索語で複数のコレクションを検索するときは、embed() で得たベクトルを $embedding に渡すと、
+     * 埋め込み API の呼び出しを 1 回で済ませられる（$embedding を渡したときは $dataForEmbedding を使わない）。
+     *
      * @param  array<string, mixed>|string  $dataForEmbedding
+     * @param  array<int, float>|null  $embedding  embed() で得た埋め込みベクトル
      * @return array<int, array<string, mixed>>
      */
     public static function similar(
@@ -234,11 +238,12 @@ class VectorStore
         array|string $dataForEmbedding,
         int $docsLimit = self::DEFAULT_DOCS_LIMIT,
         ?float $scoreThreshold = null,
-        ?array $filter = null
+        ?array $filter = null,
+        ?array $embedding = null
     ): array {
         self::ensureCollection($collectionName);
 
-        $embedding = self::getEmbeddingFromData($dataForEmbedding);
+        $embedding ??= self::embed($dataForEmbedding);
 
         $query = [
             'query' => $embedding,
@@ -512,12 +517,12 @@ class VectorStore
     }
 
     /**
-     * データから埋め込みベクトルを取得
+     * データから埋め込みベクトルを取得（similar() の $embedding に渡せる）
      *
      * @param  array<string, mixed>|string  $dataForEmbedding
-     * @return array<float>
+     * @return array<int, float>
      */
-    private static function getEmbeddingFromData(array|string $dataForEmbedding): array
+    public static function embed(array|string $dataForEmbedding): array
     {
         return self::getEmbeddings([self::toEmbeddingText($dataForEmbedding)])[0] ?? [];
     }
