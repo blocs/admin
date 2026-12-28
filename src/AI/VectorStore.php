@@ -21,6 +21,16 @@ class VectorStore
     private const DISTANCE_METHOD = 'Cosine';
 
     /**
+     * 埋め込むテキストの種別: 検索語（similar() の検索語・質問文）
+     */
+    public const EMBED_AS_QUERY = 'query';
+
+    /**
+     * 埋め込むテキストの種別: 検索される文書（upsert() / upsertMany() の投入内容）
+     */
+    public const EMBED_AS_DOCUMENT = 'document';
+
+    /**
      * @var array<string, bool>
      */
     private static array $collections = [];
@@ -103,7 +113,7 @@ class VectorStore
                 $texts[] = self::toEmbeddingText($dataForEmbedding);
             }
 
-            $vectors = self::getEmbeddings($texts);
+            $vectors = self::getEmbeddings($texts, self::EMBED_AS_DOCUMENT);
 
             $points = [];
             foreach (array_values($batch) as $i => $item) {
@@ -439,13 +449,27 @@ class VectorStore
     /**
      * 複数テキストから埋め込みベクトルを一括取得
      *
+     * 検索語と文書で先頭に付ける目印が決まっている埋め込みモデル（Ruri の「検索クエリ: 」
+     * 「検索文書: 」、E5 の「query: 」「passage: 」など）のために、種別ごとの目印
+     * config('qdrant.embedding_query_prefix') / config('qdrant.embedding_document_prefix') を
+     * 埋め込み API へ送る直前に付ける。目印はベクトルにだけ効き、ポイント ID や payload には入らない。
+     * 未設定（既定）なら何も付けない。
+     *
      * @param  array<int, string>  $texts
+     * @param  self::EMBED_AS_*  $kind
      * @return array<int, array<float>> 入力と同じ順序・同じインデックス
      */
-    private static function getEmbeddings(array $texts): array
+    private static function getEmbeddings(array $texts, string $kind): array
     {
         if ($texts === []) {
             return [];
+        }
+
+        $prefix = (string) config(
+            $kind === self::EMBED_AS_DOCUMENT ? 'qdrant.embedding_document_prefix' : 'qdrant.embedding_query_prefix'
+        );
+        if ($prefix !== '') {
+            $texts = array_map(static fn (string $text): string => $prefix.$text, $texts);
         }
 
         $embeddingModel = config('qdrant.embedding_model');
@@ -519,12 +543,16 @@ class VectorStore
     /**
      * データから埋め込みベクトルを取得（similar() の $embedding に渡せる）
      *
+     * 既定では検索語として埋め込む。文書として埋め込むときは $kind に EMBED_AS_DOCUMENT を渡す
+     * （種別で目印が変わる。getEmbeddings() を参照）。
+     *
      * @param  array<string, mixed>|string  $dataForEmbedding
+     * @param  self::EMBED_AS_*  $kind
      * @return array<int, float>
      */
-    public static function embed(array|string $dataForEmbedding): array
+    public static function embed(array|string $dataForEmbedding, string $kind = self::EMBED_AS_QUERY): array
     {
-        return self::getEmbeddings([self::toEmbeddingText($dataForEmbedding)])[0] ?? [];
+        return self::getEmbeddings([self::toEmbeddingText($dataForEmbedding)], $kind)[0] ?? [];
     }
 
     /**
