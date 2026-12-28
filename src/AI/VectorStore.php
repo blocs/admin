@@ -241,7 +241,7 @@ class VectorStore
      *
      * @param  array<string, mixed>|string  $dataForEmbedding
      * @param  array<int, float>|null  $embedding  embed() で得た埋め込みベクトル
-     * @return array<int, array<string, mixed>>
+     * @return array<int, array<string, mixed>> payload に `similarity_score` と `point_id`（Qdrant のポイント ID）を足した行
      */
     public static function similar(
         string $collectionName,
@@ -636,6 +636,9 @@ class VectorStore
 
             $content = $point['payload'];
             $content['similarity_score'] = $point['score'];
+            if (isset($point['id'])) {
+                $content['point_id'] = (string) $point['id'];
+            }
             $results[] = $content;
         }
 
